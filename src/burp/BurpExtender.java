@@ -95,7 +95,7 @@ public class BurpExtender implements IBurpExtender, IContextMenuFactory, Clipboa
 		}
 
 		Toolkit.getDefaultToolkit().getSystemClipboard()
-			.setContents(new StringSelection(py.toString()), this);
+			.setContents(new MultiFlavorText(py.toString()), this);
 	}
 
 	private static boolean processCookies(String prefix, StringBuilder py,
@@ -295,4 +295,32 @@ header_loop:
 
 	@Override
 	public void lostOwnership(Clipboard aClipboard, Transferable aContents) {}
+
+	/** Text Transferable advertising several flavors for better VM clipboard sync. */
+	@SuppressWarnings("deprecation")
+	private static class MultiFlavorText implements Transferable {
+		private final String text;
+		private final DataFlavor[] flavors = {
+			DataFlavor.stringFlavor,
+			DataFlavor.getTextPlainUnicodeFlavor(),
+			DataFlavor.plainTextFlavor,
+		};
+
+		MultiFlavorText(String text) { this.text = text; }
+
+		public DataFlavor[] getTransferDataFlavors() { return flavors.clone(); }
+
+		public boolean isDataFlavorSupported(DataFlavor f) {
+			for (DataFlavor s : flavors) if (s.equals(f)) return true;
+			return false;
+		}
+
+		public Object getTransferData(DataFlavor f) throws UnsupportedFlavorException, java.io.IOException {
+			if (f.equals(DataFlavor.stringFlavor)) return text;
+			if (f.equals(flavors[1]) || f.equals(DataFlavor.plainTextFlavor)) {
+				return new java.io.ByteArrayInputStream(text.getBytes(f.getParameter("charset")));
+			}
+			throw new UnsupportedFlavorException(f);
+		}
+	}
 }
