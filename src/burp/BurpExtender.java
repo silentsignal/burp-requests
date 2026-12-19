@@ -10,7 +10,7 @@ import javax.swing.JMenuItem;
 
 import mjson.Json;
 
-public class BurpExtender implements IBurpExtender, IContextMenuFactory, ClipboardOwner
+public class BurpExtender implements IBurpExtender, IContextMenuFactory
 {
 	private IExtensionHelpers helpers;
 
