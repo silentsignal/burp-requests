@@ -1,6 +1,7 @@
 package burp;
 
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
 import java.awt.datatransfer.*;
 import java.awt.event.*;
 import java.awt.Toolkit;
@@ -9,7 +10,7 @@ import javax.swing.JMenuItem;
 
 import mjson.Json;
 
-public class BurpExtender implements IBurpExtender, IContextMenuFactory, ClipboardOwner
+public class BurpExtender implements IBurpExtender, IContextMenuFactory
 {
 	private IExtensionHelpers helpers;
 
@@ -94,8 +95,14 @@ public class BurpExtender implements IBurpExtender, IContextMenuFactory, Clipboa
 			py.append(')');
 		}
 
-		Toolkit.getDefaultToolkit().getSystemClipboard()
-			.setContents(new MultiFlavorText(py.toString()), this);
+		Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+		PersistentOwner owner = new PersistentOwner();
+		clipboard.setContents(new MultiFlavorText(py.toString()), owner);
+		// Keep a non-daemon thread alive while we own the clipboard, so the
+		// data stays available for later X11 clipboard requests (VM clipboard sync).
+		Thread keeper = new Thread(owner::awaitReleased, "clipboard-owner-keeper");
+		keeper.setDaemon(false);
+		keeper.start();
 	}
 
 	private static boolean processCookies(String prefix, StringBuilder py,
@@ -293,8 +300,35 @@ header_loop:
 		output.append('"');
 	}
 
-	@Override
-	public void lostOwnership(Clipboard aClipboard, Transferable aContents) {}
+	/**
+	 * Clipboard owner that stays alive on a dedicated non-daemon thread until
+	 * ownership is lost. On X11 the clipboard data is provided by the owning
+	 * client, so an owner tied to the short-lived JMenuItem action thread
+	 * makes the content unavailable to clipboard sync daemons (e.g. vmtoolsd
+	 * in a VM). Keeping a live owner fixes guest-to-host clipboard sync.
+	 */
+	private static final class PersistentOwner implements ClipboardOwner
+	{
+		private final CountDownLatch released = new CountDownLatch(1);
+
+		@Override
+		public void lostOwnership(Clipboard aClipboard, Transferable aContents)
+		{
+			released.countDown();
+		}
+
+		void awaitReleased()
+		{
+			try
+			{
+				released.await();
+			}
+			catch (InterruptedException e)
+			{
+				Thread.currentThread().interrupt();
+			}
+		}
+	}
 
 	/** Text Transferable advertising several flavors for better VM clipboard sync. */
 	@SuppressWarnings("deprecation")
